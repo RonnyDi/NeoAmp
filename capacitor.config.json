@@ -1,0 +1,6 @@
+{
+  "appId": "org.neoamp.app",
+  "appName": "NeoAmp",
+  "webDir": "www",
+  "android": { "backgroundColor": "#000000" }
+}

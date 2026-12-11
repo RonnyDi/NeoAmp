@@ -1,0 +1,65 @@
+/* NeoAmp: the three classic windows stacked for a phone held upright.
+   Everything inside #stage is in Winamp's own pixels (275 wide); #stage is zoomed to the screen. */
+:root{--sk-plNormal:#00ff00;--sk-plCurrent:#fff;--sk-plBg:#000;--sk-plSel:#0000c6;--sk-font:Arial,Helvetica,sans-serif;
+  --rowh:15px;--rowfont:10px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#app{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display:flex;justify-content:center;align-items:flex-start}
+#stage{width:275px;position:relative;visibility:hidden}
+#stage.ready{visibility:visible}
+#stage canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none}
+#cv-main,#cv-eq{width:275px;height:116px}
+.hide{display:none!important}
+
+/* ---- playlist */
+#w-pl{position:relative}
+#pl-top{width:275px;height:20px}
+#pl-bot{width:275px;height:38px}
+#pl-mid{position:relative;image-rendering:pixelated;
+  background:var(--pl-left) left top repeat-y,var(--pl-right) right top repeat-y,#000}
+#pl-list{position:absolute;left:12px;right:20px;top:0;bottom:0;overflow-y:auto;overflow-x:hidden;
+  background:var(--sk-plBg);color:var(--sk-plNormal);font:var(--rowfont)/var(--rowh) var(--sk-font);
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
+#pl-list::-webkit-scrollbar{display:none}
+.r{display:flex;height:var(--rowh);padding:0 2px 0 3px;white-space:nowrap;cursor:default}
+.r .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.r .d{padding-left:4px}
+.r.sel{background:var(--sk-plSel)}
+.r.cur{color:var(--sk-plCurrent)}
+.pl-empty{padding:6px 4px;white-space:normal;line-height:1.35;opacity:.85}
+#pl-thumb{position:absolute;right:7px;top:0;width:8px;height:18px;background:var(--pl-thumb) 0 0/8px 18px no-repeat;
+  image-rendering:pixelated;touch-action:none}
+#pl-thumb.on{background-image:var(--pl-thumb-on)}
+
+/* ---- menus and dialogs (normal size: easy to tap) */
+.overlay{position:fixed;inset:0;z-index:10;background:#0008;display:flex;align-items:flex-end;justify-content:center;
+  padding:0 8px calc(8px + env(safe-area-inset-bottom))}
+.overlay.hidden{display:none}
+.sheet{width:100%;max-width:460px;max-height:80vh;display:flex;flex-direction:column;background:var(--sk-plBg);color:var(--sk-plNormal);
+  border:2px solid color-mix(in srgb,var(--sk-plNormal) 45%,var(--sk-plBg));box-shadow:0 8px 30px #000c;
+  font:15px/1.3 var(--sk-font)}
+.m-title{padding:10px 14px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;font-size:12px;
+  border-bottom:1px solid color-mix(in srgb,var(--sk-plNormal) 35%,var(--sk-plBg));color:var(--sk-plCurrent)}
+.m-title:empty{display:none}
+.m-items{overflow-y:auto}
+.mi{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 14px}
+.mi:active{background:var(--sk-plSel)}
+.mi .ck{width:14px;text-align:center;color:var(--sk-plCurrent)}
+.mi .lb{flex:1}
+.mi .ar{opacity:.7}
+.mi.dis{opacity:.45}
+.mi.back{color:var(--sk-plCurrent)}
+.msep{height:1px;margin:3px 14px;background:color-mix(in srgb,var(--sk-plNormal) 30%,var(--sk-plBg))}
+.d-body{padding:12px 14px;overflow-y:auto;font-size:14px;line-height:1.5;-webkit-user-select:text;user-select:text}
+.d-body img.cover{display:block;width:100%;max-width:260px;margin:0 auto 12px;image-rendering:auto}
+.d-body table{border-collapse:collapse;width:100%}
+.d-body td{padding:2px 0;vertical-align:top}
+.d-body td:first-child{opacity:.7;padding-right:12px;white-space:nowrap}
+.d-body a{color:var(--sk-plCurrent)}
+.d-body input{width:100%;font:inherit;padding:8px;background:var(--sk-plBg);color:var(--sk-plNormal);
+  border:1px solid var(--sk-plNormal)}
+.d-btns{display:flex;justify-content:flex-end;gap:8px;padding:8px 10px 10px}
+.d-btns button{font:inherit;font-size:14px;min-width:84px;min-height:40px;background:var(--sk-plSel);color:var(--sk-plCurrent);
+  border:1px solid color-mix(in srgb,var(--sk-plNormal) 45%,var(--sk-plBg))}
