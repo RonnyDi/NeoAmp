@@ -8,6 +8,9 @@ wearing a classic **Winamp 2 skin (.wsz)**.
 
 - Plays the music files you add (MP3, M4A/AAC, FLAC, OGG/Opus, WAV). NeoAmp keeps a copy, so your
   playlist is still there the next time you open it.
+- Music folders (Android app): menu > *Music folders* > *Add a music folder*. NeoAmp looks in it and its
+  subfolders for music (on every start, or when you ask), reads tags and `cover.jpg` / `folder.jpg`, and
+  plays the songs from where they are: nothing is copied.
 - Player: 7-segment time (tap: time left), scrolling title, small spectrum analyser / oscilloscope
   (tap to switch), volume, balance, seek, shuffle, repeat. The EQ and PL buttons show / hide those windows.
 - Equalizer: Winamp's 10 bands with preamp, a real filter (Soranix's design), Winamp's presets and

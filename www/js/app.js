@@ -4,7 +4,7 @@
 
 import { SKIN, loadSkin, draw, drawText } from './skin.js';
 import { buildGraph, setEq, setVolume, setBalance, EQ_PRESETS, ENG } from './eq.js';
-import { readTags } from './tags.js';
+import { readTags, fromName } from './tags.js';
 import { idb, LS, persist } from './store.js';
 import { Capacitor, registerPlugin, CapacitorHttp } from './vendor/capacitor-core.js';
 import { openRadio, favs, countClick } from './radio.js';
@@ -463,6 +463,7 @@ async function removeSongs(idx) {
 function addMenu() {
   openMenu('Add', [
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
+    folders && { label: 'Music folders...', fn: foldersMenu },
     { label: 'Internet radio...', fn: radioWindow },
     { label: 'Add internet radio by address...', fn: addStream },
     'webkitdirectory' in document.createElement('input') && !/Android|iPhone|iPad/i.test(navigator.userAgent) && { label: 'Add a folder...', fn: () => pickFolder() },
@@ -534,9 +535,10 @@ async function load(i) {
     audio = mainAudio; audio.src = m.url; loadedId = id; triedPlain = false;
     return true;
   }
+  mainAudio.removeAttribute('crossorigin');
+  if (m?.uri) { audio = mainAudio; audio.src = musicUrl(m.uri); loadedId = id; return true; }   // (from a music folder)
   const blob = await idb.get('blobs', id);
   if (!blob) { showMsg('THIS FILE IS MISSING', 2500); return false; }
-  mainAudio.removeAttribute('crossorigin');
   curUrl = URL.createObjectURL(blob);
   audio = mainAudio; audio.src = curUrl; loadedId = id;
   return true;
@@ -618,11 +620,12 @@ function shownInfo(m) {
   if (m.stream && m.now) { const k = m.now.indexOf(' - '); return k > 0 ? { title: m.now.slice(k + 3), artist: m.now.slice(0, k), album: m.title } : { title: m.now, artist: m.title, album: '' }; }
   return { title: m.title || m.name, artist: m.artist || '', album: m.album || '' };
 }
-function mediaSession() {
+async function mediaSession() {
   const ms = navigator.mediaSession, m = curMeta(); if (!ms || !m) return;
+  const cover = await getCover(m); if (curMeta() !== m) return;
   if (artUrl) URL.revokeObjectURL(artUrl);
-  artUrl = m.cover ? URL.createObjectURL(m.cover) : '';
-  const art = artUrl ? [{ src: artUrl, sizes: '512x512', type: m.cover.type || 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }];
+  artUrl = cover ? URL.createObjectURL(cover) : '';
+  const art = artUrl ? [{ src: artUrl, sizes: '512x512', type: cover.type || 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }];
   try { ms.metadata = new MediaMetadata({ ...shownInfo(m), artwork: art }); } catch {}
 }
 function updatePosition() {
@@ -642,11 +645,19 @@ if (navigator.mediaSession) {
    the notification and lock screen controls and passes their buttons (and headset / car buttons) back. */
 const native = Capacitor.isNativePlatform() ? registerPlugin('NeoAmpMedia') : null;
 let artCache = { id: '', url: null };
+const folderCovers = new Map();
+async function getCover(m) {
+  if (m.cover) return m.cover;
+  if (!m.coverUri) return null;
+  if (!folderCovers.has(m.coverUri)) folderCovers.set(m.coverUri, fetch(musicUrl(m.coverUri)).then(r => r.ok ? r.blob() : null).catch(() => null));
+  return folderCovers.get(m.coverUri);
+}
 async function smallArt(m) {
   if (artCache.id === m.id) return artCache.url;
   let url = null;
-  if (m.cover) try {
-    const bm = await createImageBitmap(m.cover), k = Math.min(1, 512 / Math.max(bm.width, bm.height));
+  const cover = await getCover(m);
+  if (cover) try {
+    const bm = await createImageBitmap(cover), k = Math.min(1, 512 / Math.max(bm.width, bm.height));
     const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
     c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
     url = c.toDataURL('image/jpeg', 0.85);
@@ -695,6 +706,93 @@ async function pollStreamTitle() {
 }
 
 /* ================================================================ adding music */
+/* ---- music folders (Android app): pick folders on the phone; NeoAmp looks in them (and their
+   subfolders) for music, on every start and when you ask. The songs stay where they are (nothing is
+   copied) and are served to the player by the app (MusicWebViewClient.java), with seeking. */
+const folders = Capacitor.isNativePlatform() ? registerPlugin('NeoAmpFolders') : null;
+const musicUrl = uri => `${location.origin}/_neoamp_music_/${encodeURIComponent(uri)}`;
+// a song in a folder, as the tag reader wants a file: a name, a size and pieces read on demand
+const remoteFile = m => ({
+  name: m.name, size: m.size || 0, type: '',
+  slice: (a, b) => ({ arrayBuffer: async () => {
+    b = Math.min(b, m.size || b); if (b <= a) return new ArrayBuffer(0);
+    const r = await fetch(musicUrl(m.uri), { headers: { Range: `bytes=${a}-${b - 1}` } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.arrayBuffer();
+  } }),
+});
+function foldersMenu() {
+  const fs = LS.get('folders', []);
+  openMenu('Music folders', [
+    ...fs.map(f => ({ label: f.name, sub: () => [
+      { label: 'Look for new songs now', fn: () => scanFolders([f]) },
+      { label: 'Remove this folder (and its songs from the playlist)', fn: () => forgetFolder(f) },
+    ] })),
+    !fs.length && { label: '(no music folders yet)', disabled: true },
+    '-',
+    { label: '+ Add a music folder...', fn: addFolder },
+    fs.length && { label: 'Look for new songs in all folders', fn: () => scanFolders(fs) },
+    { label: 'Look when NeoAmp starts', check: LS.get('folderAuto', true), fn: () => LS.set('folderAuto', !LS.get('folderAuto', true)) },
+  ]);
+}
+async function addFolder() {
+  let r;
+  try { r = await folders.pick(); } catch (e) { dialog('Music folder', 'This folder could not be used: ' + (e?.message || e), ['OK']); return; }
+  if (!r || r.cancelled || !r.tree) return;
+  const fs = LS.get('folders', []).filter(f => f.tree !== r.tree);
+  const f = { tree: r.tree, name: r.name || 'Music' };
+  fs.push(f); LS.set('folders', fs);
+  await scanFolders([f]);
+}
+async function forgetFolder(f) {
+  if (!(await confirmDlg(`Remove the music folder "${f.name}"? Its songs leave the playlist (the files stay on your phone).`))) return;
+  LS.set('folders', LS.get('folders', []).filter(x => x.tree !== f.tree));
+  const idx = S.list.map((id, i) => S.meta.get(id)?.tree === f.tree ? i : -1).filter(i => i >= 0);
+  if (idx.length) await removeSongs(idx);
+  folders.forget({ tree: f.tree }).catch(() => {});
+}
+let scanning = false;
+async function scanFolders(list) {
+  if (!folders || scanning || !list.length) return;
+  scanning = true;
+  const fresh = [];
+  try {
+    for (const f of list) {
+      showMsg(`SCANNING: ${f.name}`, 15000);
+      let res;
+      try { res = await folders.scan({ tree: f.tree }); }
+      catch (e) { log('scan ' + f.name + ': ' + (e?.message || e)); showMsg('CAN NOT READ: ' + f.name, 3000); continue; }
+      const files = (res.files || []).sort((a, b) => (a.path + '/' + a.name).localeCompare(b.path + '/' + b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      const seen = new Set(files.map(x => x.uri)), have = new Map();
+      for (const [id, m] of S.meta) if (m.tree === f.tree) have.set(m.uri, id);
+      // songs that are gone from the folder leave the playlist
+      const gone = S.list.map((id, i) => { const m = S.meta.get(id); return m?.tree === f.tree && !seen.has(m.uri) ? i : -1; }).filter(i => i >= 0);
+      if (gone.length) await removeSongs(gone);
+      for (const x of files) {
+        if (have.has(x.uri)) continue;
+        const id = uid();
+        const meta = { id, tree: f.tree, uri: x.uri, name: x.name, path: x.path, size: x.size, added: Date.now(),
+          coverUri: (res.covers || {})[x.path] || '', ...fromName(x.name) };
+        await idb.put('meta', meta);
+        S.list.push(id); S.meta.set(id, meta); fresh.push(meta);
+      }
+    }
+    saveList(); renderList();
+    showMsg(fresh.length ? `FOUND ${fresh.length} NEW SONG${fresh.length === 1 ? '' : 'S'}` : 'NO NEW SONGS', 2500);
+    // their tags (title, artist, album, cover), in the background
+    let n = 0;
+    for (const m of fresh) {
+      try {
+        const t = await readTags(remoteFile(m));
+        Object.assign(m, t);
+        await idb.put('meta', m);
+      } catch (e) { log('tags ' + m.name + ': ' + (e?.message || e)); }
+      if (++n % 10 === 0 || n === fresh.length) renderList();
+    }
+  } finally { scanning = false; }
+  probeLengths();
+}
+
 /* ---- internet radio: a stream's address, or a .pls / .m3u playlist that points to one */
 async function fetchText(url) {
   if (native) { const r = await CapacitorHttp.get({ url, responseType: 'text' }); if (r.status >= 400) throw new Error('HTTP ' + r.status); return String(r.data); }
@@ -797,19 +895,20 @@ async function addFiles(files) {
   probeLengths();
 }
 // the length of songs whose tags don't say: the browser reads it
-let probing = false;
+let probing = false, probeAgain = false;
 async function probeLengths() {
-  if (probing) return; probing = true;
+  if (probing) { probeAgain = true; return; } probing = true;
   for (const id of S.list) {
     const m = S.meta.get(id); if (!m || m.duration || m.stream) continue;
-    const blob = await idb.get('blobs', id); if (!blob) continue;
-    const url = URL.createObjectURL(blob), a = new Audio();
+    const blob = m.uri ? null : await idb.get('blobs', id); if (!m.uri && !blob) continue;
+    const url = m.uri ? musicUrl(m.uri) : URL.createObjectURL(blob), a = new Audio();
     a.preload = 'metadata';
     const d = await new Promise(ok => { const t = setTimeout(() => ok(0), 10000); a.onloadedmetadata = () => { clearTimeout(t); ok(a.duration); }; a.onerror = () => { clearTimeout(t); ok(0); }; a.src = url; });
-    URL.revokeObjectURL(url); a.removeAttribute('src');
+    if (blob) URL.revokeObjectURL(url); a.removeAttribute('src');
     if (d && isFinite(d)) { m.duration = d; fixKbps(m); await idb.put('meta', m); renderList(); }
   }
   probing = false;
+  if (probeAgain) { probeAgain = false; probeLengths(); }
 }
 $('#file-audio').addEventListener('change', e => { const f = e.target.files; if (f?.length) addFiles(f); e.target.value = ''; });
 function pickFolder() {
@@ -922,6 +1021,7 @@ function optionsMenu() {
     { label: 'Visualization', sub: visItems },
     '-',
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
+    folders && { label: 'Music folders...', fn: foldersMenu },
     { label: 'Internet radio...', fn: radioWindow },
     { label: 'Song info', disabled: S.cur < 0, fn: () => songInfo() },
     { label: 'About NeoAmp', fn: about },
@@ -930,13 +1030,14 @@ function optionsMenu() {
 const visItems = () => ['Spectrum analyzer', 'Oscilloscope', 'Off'].map((l, i) => ({ label: l, check: S.vis === i, fn: () => { S.vis = i; LS.set('vis', i); } }));
 const visMenu = () => openMenu('Visualization', visItems());
 
-function songInfo(i = S.cur) {
+async function songInfo(i = S.cur) {
   const m = S.meta.get(S.list[i]); if (!m) return;
+  const coverBlob = await getCover(m);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-  const cover = m.cover ? URL.createObjectURL(m.cover) : '';
+  const cover = coverBlob ? URL.createObjectURL(coverBlob) : '';
   const rows = [['Title', m.title], ['Artist', m.artist], ['Album', m.album], ['Length', m.duration ? fmt(m.duration) : ''],
     ['Format', [m.kbps && m.kbps + ' kbps', m.khz && m.khz + ' kHz', m.channels && (m.channels === 1 ? 'mono' : 'stereo')].filter(Boolean).join(', ')],
-    ['Now playing', m.stream ? m.now : ''], [m.stream ? 'Stream' : 'File', m.stream ? m.url : m.name], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
+    ['Now playing', m.stream ? m.now : ''], [m.stream ? 'Stream' : 'File', m.stream ? m.url : (m.path ? m.path + '/' : '') + m.name], ['Music folder', m.tree ? (LS.get('folders', []).find(f => f.tree === m.tree)?.name || '') : ''], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
   dialog('Song info', (cover ? `<img class="cover" src="${cover}" alt="">` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('') + '</table>', ['OK'])
     .then(() => cover && URL.revokeObjectURL(cover));
 }
@@ -988,6 +1089,7 @@ async function start() {
   setEq(EQS);
   requestAnimationFrame(loop);
   probeLengths();
+  if (folders && LS.get('folderAuto', true)) scanFolders(LS.get('folders', []));
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 start();

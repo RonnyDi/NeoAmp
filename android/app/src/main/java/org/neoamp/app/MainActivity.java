@@ -12,8 +12,12 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // NeoAmp's own plugin: background playback and the media notification
         registerPlugin(MediaPlugin.class);
+        // music folders on the phone
+        registerPlugin(FoldersPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // serves the songs of your music folders to the page (with seeking)
+        getBridge().setWebViewClient(new MusicWebViewClient(getBridge()));
         // keep the page (and so the music) running at full priority while the app is not on screen
         try {
             WebView wv = getBridge().getWebView();
