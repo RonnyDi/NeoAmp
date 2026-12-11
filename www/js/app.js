@@ -138,6 +138,7 @@ let marqX = 0, marqT = 0, blink = true;
 function marqueeText() {
   const m = curMeta();
   if (!m) return 'NeoAmp ' + VERSION + ' - tap the eject button to add music';
+  if (m.stream) return `${S.cur + 1}. ${m.now ? `${m.now} (${m.title})` : m.title}`;
   const d = m.duration || (isFinite(audio.duration) ? audio.duration : 0);
   return `${S.cur + 1}. ${songName(m)}${d ? ` (${fmt(d)})` : ''}`;
 }
@@ -497,6 +498,7 @@ function listMenu() {
   openMenu('List', [
     { label: 'Go to the playing song', disabled: S.cur < 0, fn: () => $('#pl-list').children[S.cur]?.scrollIntoView({ block: 'center' }) },
     { label: 'Storage used...', fn: storageInfo },
+    { label: 'Event log...', fn: () => dialog('Event log', '<pre style="white-space:pre-wrap;font-size:12px;margin:0">' + (LOG.slice().reverse().join('\n').replace(/[&<]/g, c => c === '&' ? '&amp;' : '&lt;') || '(empty)') + '</pre>', ['OK']) },
   ]);
 }
 async function storageInfo() {
@@ -522,6 +524,7 @@ async function load(i) {
   unload();
   if (m?.stream) {
     // internet radio: first through the equalizer (needs the station to allow it), else plain
+    m.now = '';
     mainAudio.crossOrigin = 'anonymous';
     audio = mainAudio; audio.src = m.url; loadedId = id; triedPlain = false;
     return true;
@@ -546,7 +549,7 @@ async function playIndex(i) {
   if (!(await load(i))) return;
   if (changed && !curMeta()?.stream) try { audio.currentTime = 0; } catch {}
   S.stopped = false;
-  try { await audio.play(); } catch (e) { console.warn(e); }
+  try { await audio.play(); } catch (e) { log('play failed: ' + (e?.name || '') + ' ' + (e?.message || e)); if (!S.stopped) showMsg('CAN NOT START: ' + (e?.name || 'ERROR'), 3000); }
   eqSongChanged(); mediaSession(); drawPlBot(true);
 }
 function play() {
@@ -576,7 +579,7 @@ function prev() {
 }
 // (both players report; only the one in use counts)
 const onAudio = (type, fn) => { for (const el of [mainAudio, plainAudio]) el.addEventListener(type, e => { if (e.target === audio) fn(e); }); };
-onAudio('ended', () => next(false));
+onAudio('ended', () => { log('ended'); if (ENG.ctx && ENG.ctx.state !== 'running') ENG.ctx.resume().catch(() => {}); next(false); });
 onAudio('loadedmetadata', () => {
   const m = curMeta();
   if (m && !m.stream && isFinite(audio.duration) && Math.abs((m.duration || 0) - audio.duration) > 1) { m.duration = audio.duration; fixKbps(m); idb.put('meta', m); renderList(); }
@@ -584,6 +587,7 @@ onAudio('loadedmetadata', () => {
   if (!audio.paused) nativeUpdate();
 });
 onAudio('error', () => {
+  log('error ' + (audio.error?.code || '') + ' ' + (audio.error?.message || ''));
   const m = curMeta();
   if (m?.stream && audio === mainAudio && !triedPlain && audio.getAttribute('src')) {
     // the station doesn't let the equalizer read its sound: play it plainly
@@ -595,20 +599,25 @@ onAudio('error', () => {
   }
   if (audio.getAttribute('src')) showMsg(m?.stream ? 'CAN NOT PLAY THIS STATION' : 'CAN NOT PLAY THIS FILE', 3000);
 });
-onAudio('play', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; nativeUpdate(); });
-onAudio('pause', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; if (!S.stopped) nativeUpdate(); });
+onAudio('play', () => { log('play'); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; nativeUpdate(); if (curMeta()?.stream) pollStreamTitle(); });
+onAudio('pause', () => { log('pause'); if (audio.ended) return; if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; if (!S.stopped) nativeUpdate(); });
 onAudio('seeked', () => { if (!S.stopped) nativeUpdate(); });
 setInterval(() => { if (!audio.paused && !curMeta()?.stream) LS.set('pos', audio.currentTime); }, 5000);
 function fixKbps(m) { if ((!m.kbps || m.vbr || /flac|m4a|mp4|ogg|opus|aac/i.test(m.name)) && m.duration && m.size) m.kbps = Math.round(m.size * 8 / m.duration / 1000); }
 
 /* ---- the phone's lock screen and notification controls */
 let artUrl = '';
+// title / artist / album for the lock screen; for radio: the station's current song, if it says
+function shownInfo(m) {
+  if (m.stream && m.now) { const k = m.now.indexOf(' - '); return k > 0 ? { title: m.now.slice(k + 3), artist: m.now.slice(0, k), album: m.title } : { title: m.now, artist: m.title, album: '' }; }
+  return { title: m.title || m.name, artist: m.artist || '', album: m.album || '' };
+}
 function mediaSession() {
   const ms = navigator.mediaSession, m = curMeta(); if (!ms || !m) return;
   if (artUrl) URL.revokeObjectURL(artUrl);
   artUrl = m.cover ? URL.createObjectURL(m.cover) : '';
   const art = artUrl ? [{ src: artUrl, sizes: '512x512', type: m.cover.type || 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }];
-  try { ms.metadata = new MediaMetadata({ title: m.title || m.name, artist: m.artist || '', album: m.album || '', artwork: art }); } catch {}
+  try { ms.metadata = new MediaMetadata({ ...shownInfo(m), artwork: art }); } catch {}
 }
 function updatePosition() {
   try { if (navigator.mediaSession?.setPositionState && isFinite(audio.duration)) navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch {}
@@ -643,13 +652,15 @@ async function nativeUpdate() {
   const m = curMeta(); if (!native || !m) return;
   const art = await smallArt(m);
   native.update({
-    title: m.title || m.name, artist: m.artist || '', album: m.album || '',
-    playing: !audio.paused && !S.stopped, position: audio.currentTime || 0,
+    ...shownInfo(m),
+    // (between two songs the player is paused for a moment: still "playing" for Android)
+    playing: (!audio.paused || audio.ended) && !S.stopped, position: audio.currentTime || 0,
     duration: isFinite(audio.duration) ? audio.duration : (m.duration || 0),
     art, artKey: art ? m.id : '',
   }).catch(e => console.warn('[native]', e));
 }
 if (native) native.addListener('action', ({ action, position }) => {
+  log('android: ' + action);
   if (action === 'play') { if (S.stopped || !audio.src) play(); else audio.play().catch(() => {}); }
   else if (action === 'pause') audio.pause();
   else if (action === 'next') next(true);
@@ -657,6 +668,25 @@ if (native) native.addListener('action', ({ action, position }) => {
   else if (action === 'stop') stop();
   else if (action === 'seekto') { audio.currentTime = position; }
 });
+
+/* ---- a short log of what the player did (List > Event log), to find out why something stopped */
+const LOG = [];
+function log(t) { const d = new Date(); LOG.push(`${d.toTimeString().slice(0, 8)} ${S.cur + 1}. ${t}`); if (LOG.length > 80) LOG.shift(); }
+
+/* ---- internet radio: the song a station plays now (its ICY "StreamTitle"). The player can't read it
+   from the stream, so the app asks the station separately every 15 s (Android app and Electron). */
+let icyTimer = 0;
+async function pollStreamTitle() {
+  clearTimeout(icyTimer);
+  const m = curMeta();
+  const ask = native ? u => native.streamTitle({ url: u }).then(r => r.title) : window.neoamp?.streamTitle;
+  if (!m?.stream || !ask || S.stopped || audio.paused) return;
+  let t = m.now || '';
+  try { t = String(await ask(m.url) || '').trim(); } catch (e) { log('stream title: ' + (e?.message || e)); }
+  if (curMeta() !== m) return;
+  if (t !== (m.now || '')) { m.now = t; nativeUpdate(); mediaSession(); }
+  icyTimer = setTimeout(pollStreamTitle, 15000);
+}
 
 /* ================================================================ adding music */
 /* ---- internet radio: a stream's address, or a .pls / .m3u playlist that points to one */
@@ -797,7 +827,10 @@ function openLink(url) {
 }
 
 /* ================================================================ menus and dialogs */
+let overlayAt = 0;
+const tooSoon = () => performance.now() - overlayAt < 350;
 function openMenu(title, items, back) {
+  overlayAt = performance.now();
   const box = $('#menu'), list = box.querySelector('.m-items');
   box.querySelector('.m-title').textContent = title || '';
   list.innerHTML = '';
@@ -810,13 +843,13 @@ function openMenu(title, items, back) {
     d.innerHTML = `<span class="ck">${it.check ? '&#10003;' : ''}</span><span class="lb"></span>${it.sub ? '<span class="ar">&rsaquo;</span>' : ''}`;
     d.querySelector('.lb').textContent = it.label;
     d.onclick = e => {
-      e.stopPropagation(); if (it.disabled) return;
+      e.stopPropagation(); if (it.disabled || tooSoon()) return;
       if (it.sub) { openMenu(it.label, it.sub(), () => openMenu(title, items, back)); return; }
       close(); it.fn?.();
     };
     list.appendChild(d);
   }
-  box.onclick = e => { if (e.target === box) close(); };
+  box.onclick = e => { if (e.target === box && !tooSoon()) close(); };
   box.classList.remove('hidden');
 }
 function dialog(title, html, buttons = ['OK'], input) {
@@ -828,8 +861,9 @@ function dialog(title, html, buttons = ['OK'], input) {
     if (input != null) { inp = document.createElement('input'); inp.value = input; box.querySelector('.d-body').appendChild(inp); setTimeout(() => inp.focus(), 50); }
     const bb = box.querySelector('.d-btns'); bb.innerHTML = '';
     const done = v => { box.classList.add('hidden'); ok(v); };
-    buttons.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => done(i === buttons.length - 1 ? (inp ? inp.value.trim() : true) : (inp ? null : false)); bb.appendChild(b); });
-    box.onclick = e => { if (e.target === box) done(inp ? null : false); };
+    overlayAt = performance.now();
+    buttons.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => !tooSoon() && done(i === buttons.length - 1 ? (inp ? inp.value.trim() : true) : (inp ? null : false)); bb.appendChild(b); });
+    box.onclick = e => { if (e.target === box && !tooSoon()) done(inp ? null : false); };
     box.classList.remove('hidden');
   });
 }
@@ -859,7 +893,7 @@ function songInfo(i = S.cur) {
   const cover = m.cover ? URL.createObjectURL(m.cover) : '';
   const rows = [['Title', m.title], ['Artist', m.artist], ['Album', m.album], ['Length', m.duration ? fmt(m.duration) : ''],
     ['Format', [m.kbps && m.kbps + ' kbps', m.khz && m.khz + ' kHz', m.channels && (m.channels === 1 ? 'mono' : 'stereo')].filter(Boolean).join(', ')],
-    [m.stream ? 'Stream' : 'File', m.stream ? m.url : m.name], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
+    ['Now playing', m.stream ? m.now : ''], [m.stream ? 'Stream' : 'File', m.stream ? m.url : m.name], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
   dialog('Song info', (cover ? `<img class="cover" src="${cover}" alt="">` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('') + '</table>', ['OK'])
     .then(() => cover && URL.revokeObjectURL(cover));
 }

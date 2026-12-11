@@ -36,6 +36,7 @@ app.whenReady().then(() => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return (await r.text()).slice(0, 200000);
   });
+  ipcMain.handle('stream-title', (_e, url) => require('./stream-title')(url));
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

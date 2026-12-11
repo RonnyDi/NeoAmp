@@ -64,6 +64,21 @@ public class MediaPlugin extends Plugin {
         call.resolve();
     }
 
+    /** The song an internet radio station plays now (empty when it doesn't say). */
+    @PluginMethod
+    public void streamTitle(PluginCall call) {
+        final String url = call.getString("url", "");
+        new Thread(() -> {
+            try {
+                JSObject o = new JSObject();
+                o.put("title", StreamTitle.read(url));
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }, "NeoAmp-StreamTitle").start();
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         MAIN.post(() -> {
