@@ -13,8 +13,6 @@ import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
@@ -29,7 +27,9 @@ import androidx.core.content.ContextCompat;
 /**
  * Keeps NeoAmp playing while it is not on screen: a foreground service with a media notification,
  * a media session (lock screen, headset buttons, Bluetooth, Android Auto's basic controls),
- * audio focus (pauses for calls and other apps) and "headphones unplugged" (pauses).
+ * and "headphones unplugged" (pauses). Audio focus (pausing for calls and other apps) is left to the
+ * app's WebView, which asks for it itself when the music starts: asking for it here as well made the
+ * two take it from each other, and the WebView paused the music each time it lost it.
  * The music itself keeps playing in the app's page; this service only keeps the app awake
  * and passes the buttons on to the page (MediaPlugin).
  */
@@ -51,9 +51,8 @@ public class PlaybackService extends Service {
 
     private MediaSession session;
     private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
     private PowerManager.WakeLock wakeLock;
-    private boolean noisyRegistered, hasFocus, pausedForFocus;
+    private boolean noisyRegistered;
     private Info info = new Info();
     private Bitmap art;
     private String artKey = "";
@@ -62,31 +61,6 @@ public class PlaybackService extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction()) && info.playing) MediaPlugin.emit("pause", 0);
-        }
-    };
-
-    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
-        switch (change) {
-            case AudioManager.AUDIOFOCUS_LOSS:
-                hasFocus = false;
-                pausedForFocus = false;
-                if (info.playing) MediaPlugin.emit("pause", 0);
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                if (info.playing) {
-                    pausedForFocus = true;
-                    MediaPlugin.emit("pause", 0);
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_GAIN:
-                hasFocus = true;
-                if (pausedForFocus) {
-                    pausedForFocus = false;
-                    MediaPlugin.emit("play", 0);
-                }
-                break;
-            default:
-                break; // (LOSS_TRANSIENT_CAN_DUCK: Android lowers the sound itself)
         }
     };
 
@@ -175,16 +149,6 @@ public class PlaybackService extends Service {
     }
 
     private void startedPlaying() {
-        if (!hasFocus) {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setOnAudioFocusChangeListener(focusListener)
-                .setWillPauseWhenDucked(false)
-                .build();
-            hasFocus = audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        }
         if (!noisyRegistered) {
             ContextCompat.registerReceiver(this, noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
                 ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -257,8 +221,6 @@ public class PlaybackService extends Service {
     /** Stop: the notification goes away; the next play starts the service again. */
     void end() {
         stoppedPlaying();
-        if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
-        hasFocus = false;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
@@ -273,7 +235,6 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         stoppedPlaying();
-        if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
         session.release();
         instance = null;
         super.onDestroy();
