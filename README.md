@@ -12,6 +12,8 @@ wearing a classic **Winamp 2 skin (.wsz)**.
   (tap to switch), volume, balance, seek, shuffle, repeat. The EQ and PL buttons show / hide those windows.
 - Equalizer: Winamp's 10 bands with preamp, a real filter (Soranix's design), Winamp's presets and
   your own, AUTO (remembers the EQ per song). Double-tap a slider to set it to 0.
+- Internet radio: ADD > *Add internet radio (URL)* takes a stream's address or a `.pls` / `.m3u`
+  playlist. Stations that allow it play through the equalizer; others play without it.
 - Playlist: tap a song to play it, hold it for its menu (move, remove, select, info).
   ADD / REM / SEL / MISC / LIST buttons as in Winamp; sort, shuffle, reverse.
 - Skins: Classic (and Amber, Cherry, Emerald) built in; load any `.wsz` from the

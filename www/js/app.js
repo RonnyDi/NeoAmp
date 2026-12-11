@@ -6,11 +6,15 @@ import { SKIN, loadSkin, draw, drawText } from './skin.js';
 import { buildGraph, setEq, setVolume, setBalance, EQ_PRESETS, ENG } from './eq.js';
 import { readTags } from './tags.js';
 import { idb, LS, persist } from './store.js';
-import { Capacitor, registerPlugin } from './vendor/capacitor-core.js';
+import { Capacitor, registerPlugin, CapacitorHttp } from './vendor/capacitor-core.js';
 
 const VERSION = '1.0.0';
 const $ = s => document.querySelector(s);
-const audio = $('#audio');
+// two players: the main one plays through the equalizer; internet radio whose server doesn't allow
+// that (no CORS headers) plays on the plain one instead (no equalizer, no analyser)
+const mainAudio = $('#audio'), plainAudio = new Audio();
+plainAudio.preload = 'none';
+let audio = mainAudio;
 const BUILTIN_SKINS = ['Classic', 'Classic Amber', 'Classic Cherry', 'Classic Emerald'];
 
 /* ================================================================ state */
@@ -127,7 +131,7 @@ const hasTime = () => isFinite(audio.duration) && audio.duration > 0 && !S.stopp
 function volAt(p) { setVol(Math.round(clamp((p.x - 107 - 7) / 54, 0, 1) * 100)); showMsg(`VOLUME: ${S.vol}%`); }
 function balAt(p) { let b = Math.round(clamp((p.x - 177 - 7) / 24, 0, 1) * 200 - 100); if (Math.abs(b) < 12) b = 0; setBal(b); showMsg(b ? `BALANCE: ${Math.abs(b)}% ${b < 0 ? 'LEFT' : 'RIGHT'}` : 'BALANCE: CENTER'); }
 function seekAt(p) { S.drag = clamp((p.x - 16 - 14) / 219, 0, 1); const d = audio.duration; showMsg(`SEEK TO: ${fmt(S.drag * d)}/${fmt(d)} (${Math.round(S.drag * 100)}%)`, 1000); }
-function setVol(v) { S.vol = v; LS.set('vol', v); setVolume(v); }
+function setVol(v) { S.vol = v; LS.set('vol', v); setVolume(v); plainAudio.volume = Math.pow(v / 100, 2); }
 function setBal(b) { S.bal = b; LS.set('bal', b); setBalance(b); }
 
 let marqX = 0, marqT = 0, blink = true;
@@ -454,6 +458,7 @@ async function removeSongs(idx) {
 function addMenu() {
   openMenu('Add', [
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
+    { label: 'Add internet radio (URL)...', fn: addStream },
     'webkitdirectory' in document.createElement('input') && !/Android|iPhone|iPad/i.test(navigator.userAgent) && { label: 'Add a folder...', fn: () => pickFolder() },
   ]);
 }
@@ -504,7 +509,7 @@ async function storageInfo() {
 // browsers start sound only after a tap: the sound path is built on the first one
 function ensureAudio() {
   const first = !ENG.ctx;
-  buildGraph(audio);
+  buildGraph(mainAudio);
   if (first && ENG.ctx) { setEq(EQS); setVolume(S.vol); setBalance(S.bal); }
 }
 addEventListener('pointerup', ensureAudio, true);
@@ -513,21 +518,33 @@ addEventListener('click', ensureAudio, true);
 async function load(i) {
   const id = S.list[i]; if (!id) return false;
   if (loadedId === id && audio.src) return true;
+  const m = S.meta.get(id);
+  unload();
+  if (m?.stream) {
+    // internet radio: first through the equalizer (needs the station to allow it), else plain
+    mainAudio.crossOrigin = 'anonymous';
+    audio = mainAudio; audio.src = m.url; loadedId = id; triedPlain = false;
+    return true;
+  }
   const blob = await idb.get('blobs', id);
   if (!blob) { showMsg('THIS FILE IS MISSING', 2500); return false; }
-  if (curUrl) URL.revokeObjectURL(curUrl);
+  mainAudio.removeAttribute('crossorigin');
   curUrl = URL.createObjectURL(blob);
-  audio.src = curUrl; loadedId = id;
+  audio = mainAudio; audio.src = curUrl; loadedId = id;
   return true;
 }
-function unload() { audio.removeAttribute('src'); audio.load(); loadedId = ''; if (curUrl) URL.revokeObjectURL(curUrl); curUrl = ''; }
+let triedPlain = false;
+function unload() {
+  for (const el of [mainAudio, plainAudio]) if (el.getAttribute('src')) { el.pause(); el.removeAttribute('src'); el.load(); }
+  loadedId = ''; if (curUrl) URL.revokeObjectURL(curUrl); curUrl = '';
+}
 async function playIndex(i) {
   if (i < 0 || i >= S.list.length) return;
   ensureAudio();
   const changed = i !== S.cur;
   S.cur = i; saveList(); markRows();
   if (!(await load(i))) return;
-  if (changed) audio.currentTime = 0;
+  if (changed && !curMeta()?.stream) try { audio.currentTime = 0; } catch {}
   S.stopped = false;
   try { await audio.play(); } catch (e) { console.warn(e); }
   eqSongChanged(); mediaSession(); drawPlBot(true);
@@ -536,14 +553,14 @@ function play() {
   ensureAudio();
   if (!S.list.length) return $('#file-audio').click();
   if (S.cur < 0) S.cur = 0;
-  if (!audio.paused && !S.stopped) { audio.currentTime = 0; return; }   // (Winamp: play while playing starts the song again)
+  if (!audio.paused && !S.stopped) { if (!curMeta()?.stream) audio.currentTime = 0; return; }   // (Winamp: play while playing starts the song again)
   playIndex(S.cur);
 }
 function pause() {
   if (S.stopped) return;
   if (audio.paused) { S.stopped = false; audio.play().catch(() => {}); } else audio.pause();
 }
-function stop() { audio.pause(); try { audio.currentTime = 0; } catch {} S.stopped = true; drawPlBot(true); updatePosition(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; native?.stop().catch(() => {}); }
+function stop() { audio.pause(); if (curMeta()?.stream) unload(); else try { audio.currentTime = 0; } catch {} S.stopped = true; drawPlBot(true); updatePosition(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; native?.stop().catch(() => {}); }
 function next(user) {
   if (!S.list.length) return;
   let i;
@@ -554,21 +571,34 @@ function next(user) {
 }
 function prev() {
   if (!S.list.length) return;
-  if (audio.currentTime > 3 && !S.stopped) { audio.currentTime = 0; return; }
+  if (audio.currentTime > 3 && !S.stopped && !curMeta()?.stream) { audio.currentTime = 0; return; }
   playIndex(S.cur > 0 ? S.cur - 1 : (S.repeat ? S.list.length - 1 : 0));
 }
-audio.addEventListener('ended', () => next(false));
-audio.addEventListener('loadedmetadata', () => {
+// (both players report; only the one in use counts)
+const onAudio = (type, fn) => { for (const el of [mainAudio, plainAudio]) el.addEventListener(type, e => { if (e.target === audio) fn(e); }); };
+onAudio('ended', () => next(false));
+onAudio('loadedmetadata', () => {
   const m = curMeta();
-  if (m && isFinite(audio.duration) && Math.abs((m.duration || 0) - audio.duration) > 1) { m.duration = audio.duration; fixKbps(m); idb.put('meta', m); renderList(); }
+  if (m && !m.stream && isFinite(audio.duration) && Math.abs((m.duration || 0) - audio.duration) > 1) { m.duration = audio.duration; fixKbps(m); idb.put('meta', m); renderList(); }
   updatePosition();
   if (!audio.paused) nativeUpdate();
 });
-audio.addEventListener('error', () => { if (audio.src) showMsg('CAN NOT PLAY THIS FILE', 3000); });
-audio.addEventListener('play', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; nativeUpdate(); });
-audio.addEventListener('pause', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; if (!S.stopped) nativeUpdate(); });
-audio.addEventListener('seeked', () => { if (!S.stopped) nativeUpdate(); });
-setInterval(() => { if (!audio.paused) LS.set('pos', audio.currentTime); }, 5000);
+onAudio('error', () => {
+  const m = curMeta();
+  if (m?.stream && audio === mainAudio && !triedPlain && audio.getAttribute('src')) {
+    // the station doesn't let the equalizer read its sound: play it plainly
+    triedPlain = true;
+    mainAudio.pause(); mainAudio.removeAttribute('src'); mainAudio.load();
+    audio = plainAudio; audio.volume = Math.pow(S.vol / 100, 2); audio.src = m.url;
+    if (!S.stopped) audio.play().then(() => showMsg('RADIO: NO EQ FOR THIS STATION', 3000)).catch(() => {});
+    return;
+  }
+  if (audio.getAttribute('src')) showMsg(m?.stream ? 'CAN NOT PLAY THIS STATION' : 'CAN NOT PLAY THIS FILE', 3000);
+});
+onAudio('play', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; nativeUpdate(); });
+onAudio('pause', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; if (!S.stopped) nativeUpdate(); });
+onAudio('seeked', () => { if (!S.stopped) nativeUpdate(); });
+setInterval(() => { if (!audio.paused && !curMeta()?.stream) LS.set('pos', audio.currentTime); }, 5000);
 function fixKbps(m) { if ((!m.kbps || m.vbr || /flac|m4a|mp4|ogg|opus|aac/i.test(m.name)) && m.duration && m.size) m.kbps = Math.round(m.size * 8 / m.duration / 1000); }
 
 /* ---- the phone's lock screen and notification controls */
@@ -629,6 +659,52 @@ if (native) native.addListener('action', ({ action, position }) => {
 });
 
 /* ================================================================ adding music */
+/* ---- internet radio: a stream's address, or a .pls / .m3u playlist that points to one */
+async function fetchText(url) {
+  if (native) { const r = await CapacitorHttp.get({ url, responseType: 'text' }); if (r.status >= 400) throw new Error('HTTP ' + r.status); return String(r.data); }
+  if (window.neoamp?.fetchText) return window.neoamp.fetchText(url);
+  const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text();
+}
+function parseRadioList(t) {
+  const out = [];
+  if (/^\s*\[playlist\]/i.test(t)) {
+    const f = {}, ti = {};
+    for (const l of t.split(/\r?\n/)) { const m = /^\s*(File|Title)(\d+)\s*=\s*(.+?)\s*$/i.exec(l); if (m) (m[1].toLowerCase() === 'file' ? f : ti)[m[2]] = m[3]; }
+    for (const k of Object.keys(f).sort((a, b) => a - b)) out.push({ url: f[k], title: ti[k] || '' });
+  } else {
+    let title = '';
+    for (const l of t.split(/\r?\n/).map(x => x.trim())) {
+      if (/^#EXTINF:/i.test(l)) title = l.slice(l.indexOf(',') + 1).trim();
+      else if (/^https?:\/\//i.test(l)) { out.push({ url: l, title }); title = ''; }
+    }
+  }
+  return out;
+}
+async function addStream() {
+  const url = (await ask('Internet radio', 'The address of the radio stream (or of its .pls / .m3u playlist):', 'https://') || '').trim();
+  if (!url || url === 'https://') return;
+  if (!/^https?:\/\/\S+$/i.test(url)) { dialog('Internet radio', 'That is not a web address (it should start with http:// or https://).', ['OK']); return; }
+  let entry = { url, title: '' };
+  if (/\.(pls|m3u)(\?|#|$)/i.test(url)) {
+    try {
+      const list = parseRadioList(await fetchText(url));
+      if (!list.length) throw new Error('no stream in it');
+      entry = list[0];
+    } catch (e) {
+      dialog('Internet radio', 'NeoAmp could not read this playlist (' + (e?.message || e) + '). Try the address of the stream itself.', ['OK']);
+      return;
+    }
+  }
+  let host = ''; try { host = new URL(entry.url).hostname; } catch {}
+  const name = await ask('Internet radio', 'A name for this station:', entry.title || host);
+  if (name == null) return;
+  const id = uid();
+  const meta = { id, stream: true, url: entry.url, title: name.trim() || host, name: entry.url, added: Date.now() };
+  await idb.put('meta', meta);
+  S.list.push(id); S.meta.set(id, meta); saveList(); renderList();
+  playIndex(S.list.length - 1);
+}
+
 const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|flac|ogg|oga|opus|wav|webm|weba)$/i;
 async function addFiles(files) {
   const list = [...files].filter(f => AUDIO_EXT.test(f.name) || /^audio\//.test(f.type));
@@ -653,7 +729,7 @@ let probing = false;
 async function probeLengths() {
   if (probing) return; probing = true;
   for (const id of S.list) {
-    const m = S.meta.get(id); if (!m || m.duration) continue;
+    const m = S.meta.get(id); if (!m || m.duration || m.stream) continue;
     const blob = await idb.get('blobs', id); if (!blob) continue;
     const url = URL.createObjectURL(blob), a = new Audio();
     a.preload = 'metadata';
@@ -769,6 +845,7 @@ function optionsMenu() {
     { label: 'Visualization', sub: visItems },
     '-',
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
+    { label: 'Add internet radio (URL)...', fn: addStream },
     { label: 'Song info', disabled: S.cur < 0, fn: () => songInfo() },
     { label: 'About NeoAmp', fn: about },
   ]);
@@ -782,7 +859,7 @@ function songInfo(i = S.cur) {
   const cover = m.cover ? URL.createObjectURL(m.cover) : '';
   const rows = [['Title', m.title], ['Artist', m.artist], ['Album', m.album], ['Length', m.duration ? fmt(m.duration) : ''],
     ['Format', [m.kbps && m.kbps + ' kbps', m.khz && m.khz + ' kHz', m.channels && (m.channels === 1 ? 'mono' : 'stereo')].filter(Boolean).join(', ')],
-    ['File', m.name], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
+    [m.stream ? 'Stream' : 'File', m.stream ? m.url : m.name], ['Size', m.size ? (m.size / 1048576).toFixed(1) + ' MB' : '']].filter(r => r[1]);
   dialog('Song info', (cover ? `<img class="cover" src="${cover}" alt="">` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('') + '</table>', ['OK'])
     .then(() => cover && URL.revokeObjectURL(cover));
 }
