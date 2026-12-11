@@ -1,6 +1,6 @@
 /* NeoAmp offline cache: the app's own files, so it opens without internet (web version only). */
-const CACHE = 'neoamp-v1';
-const FILES = ['./', 'index.html', 'css/neoamp.css', 'js/app.js', 'js/skin.js', 'js/eq.js', 'js/tags.js', 'js/store.js',
+const CACHE = 'neoamp-v2';
+const FILES = ['./', 'index.html', 'css/neoamp.css', 'js/app.js', 'js/skin.js', 'js/eq.js', 'js/tags.js', 'js/store.js', 'js/vendor/capacitor-core.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'skins/Classic.wsz', 'skins/Classic Amber.wsz', 'skins/Classic Cherry.wsz', 'skins/Classic Emerald.wsz'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

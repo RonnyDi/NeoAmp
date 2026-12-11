@@ -6,6 +6,7 @@ import { SKIN, loadSkin, draw, drawText } from './skin.js';
 import { buildGraph, setEq, setVolume, setBalance, EQ_PRESETS, ENG } from './eq.js';
 import { readTags } from './tags.js';
 import { idb, LS, persist } from './store.js';
+import { Capacitor, registerPlugin } from './vendor/capacitor-core.js';
 
 const VERSION = '1.0.0';
 const $ = s => document.querySelector(s);
@@ -540,7 +541,7 @@ function pause() {
   if (S.stopped) return;
   if (audio.paused) { S.stopped = false; audio.play().catch(() => {}); } else audio.pause();
 }
-function stop() { audio.pause(); try { audio.currentTime = 0; } catch {} S.stopped = true; drawPlBot(true); updatePosition(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; }
+function stop() { audio.pause(); try { audio.currentTime = 0; } catch {} S.stopped = true; drawPlBot(true); updatePosition(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; native?.stop().catch(() => {}); }
 function next(user) {
   if (!S.list.length) return;
   let i;
@@ -559,10 +560,12 @@ audio.addEventListener('loadedmetadata', () => {
   const m = curMeta();
   if (m && isFinite(audio.duration) && Math.abs((m.duration || 0) - audio.duration) > 1) { m.duration = audio.duration; fixKbps(m); idb.put('meta', m); renderList(); }
   updatePosition();
+  if (!audio.paused) nativeUpdate();
 });
 audio.addEventListener('error', () => { if (audio.src) showMsg('CAN NOT PLAY THIS FILE', 3000); });
-audio.addEventListener('play', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; });
-audio.addEventListener('pause', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; });
+audio.addEventListener('play', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; nativeUpdate(); });
+audio.addEventListener('pause', () => { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; if (!S.stopped) nativeUpdate(); });
+audio.addEventListener('seeked', () => { if (!S.stopped) nativeUpdate(); });
 setInterval(() => { if (!audio.paused) LS.set('pos', audio.currentTime); }, 5000);
 function fixKbps(m) { if ((!m.kbps || m.vbr || /flac|m4a|mp4|ogg|opus|aac/i.test(m.name)) && m.duration && m.size) m.kbps = Math.round(m.size * 8 / m.duration / 1000); }
 
@@ -586,6 +589,42 @@ if (navigator.mediaSession) {
   h('seekbackward', d => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); updatePosition(); });
   h('seekforward', d => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); updatePosition(); });
 }
+
+/* ---- Android app: background playback and the media notification (android/.../PlaybackService.java).
+   The page keeps playing the music; the service keeps the app awake while it is not on screen, shows
+   the notification and lock screen controls and passes their buttons (and headset / car buttons) back. */
+const native = Capacitor.isNativePlatform() ? registerPlugin('NeoAmpMedia') : null;
+let artCache = { id: '', url: null };
+async function smallArt(m) {
+  if (artCache.id === m.id) return artCache.url;
+  let url = null;
+  if (m.cover) try {
+    const bm = await createImageBitmap(m.cover), k = Math.min(1, 512 / Math.max(bm.width, bm.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+    c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+    url = c.toDataURL('image/jpeg', 0.85);
+  } catch {}
+  artCache = { id: m.id, url };
+  return url;
+}
+async function nativeUpdate() {
+  const m = curMeta(); if (!native || !m) return;
+  const art = await smallArt(m);
+  native.update({
+    title: m.title || m.name, artist: m.artist || '', album: m.album || '',
+    playing: !audio.paused && !S.stopped, position: audio.currentTime || 0,
+    duration: isFinite(audio.duration) ? audio.duration : (m.duration || 0),
+    art, artKey: art ? m.id : '',
+  }).catch(e => console.warn('[native]', e));
+}
+if (native) native.addListener('action', ({ action, position }) => {
+  if (action === 'play') { if (S.stopped || !audio.src) play(); else audio.play().catch(() => {}); }
+  else if (action === 'pause') audio.pause();
+  else if (action === 'next') next(true);
+  else if (action === 'prev') prev();
+  else if (action === 'stop') stop();
+  else if (action === 'seekto') { audio.currentTime = position; }
+});
 
 /* ================================================================ adding music */
 const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|flac|ogg|oga|opus|wav|webm|weba)$/i;

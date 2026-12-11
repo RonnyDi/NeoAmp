@@ -17,7 +17,10 @@ wearing a classic **Winamp 2 skin (.wsz)**.
 - Skins: Classic (and Amber, Cherry, Emerald) built in; load any `.wsz` from the
   [Winamp Skin Museum](https://skins.webamp.org/) via the menu (top-left button on the player) > Skins.
   Parts a skin leaves out come from the Classic skin.
-- Lock screen / notification controls where the platform offers them (Media Session).
+- Android app: keeps playing when the app is not on screen or the screen is off, with a media
+  notification and lock screen controls (previous, play/pause, next, stop, seek), headset / Bluetooth
+  buttons, pauses for calls and other apps (audio focus) and when headphones are unplugged.
+  Web version: lock screen controls where the browser offers them (Media Session).
 
 Left out from Soranix (desktop-only): MilkDrop visualizer, lyrics, comments, Discord, docking windows,
 downloads, global hotkeys, the streaming services.
@@ -55,13 +58,10 @@ npm start
 | `www/js/tags.js` | reads tags and covers (a browser port of Soranix's `local-tags.js`) |
 | `www/js/store.js` | IndexedDB / localStorage |
 | `electron/` | the desktop window |
-| `android/` | the Capacitor Android project |
+| `android/` | the Capacitor Android project; `PlaybackService.java` and `MediaPlugin.java` do the background playback |
 
 ## Known limits
 
-- **Background playback on Android:** the app keeps playing when you switch apps, but Android can stop
-  it after a while to save battery, and the APK has no notification controls yet. The fix is a small
-  native "media session / foreground service" plugin. That is the next step.
 - iOS (web app): Safari pauses the sound when the screen locks, because the equalizer uses Web Audio.
 
 ## License
