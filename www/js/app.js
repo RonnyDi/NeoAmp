@@ -98,7 +98,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ================================================================ the player window (main.bmp ...) */
 const mc = $('#cv-main').getContext('2d');
 const MAIN = [
-  { id: 'opt', x: 6, y: 3, w: 9, h: 9, tap: (p, e) => optionsMenu() },
+  { id: 'opt', x: 6, y: 3, w: 9, h: 9, tap: () => optionsMenu() },
+  // the whole title bar opens the menu too (the button sits in the corner, hard to reach on curved screens)
+  { id: 'titlebar', x: 0, y: 0, w: 275, h: 15, tap: () => optionsMenu() },
   { id: 'cl-o', x: 10, y: 25, w: 8, h: 8, tap: () => optionsMenu() },
   { id: 'cl-i', x: 10, y: 40, w: 8, h: 7, tap: () => songInfo() },
   { id: 'cl-v', x: 10, y: 55, w: 8, h: 7, tap: () => visMenu() },
@@ -791,7 +793,7 @@ function about() {
     Wears classic Winamp 2 skins (.wsz). The Classic skins that come with NeoAmp: MIT License, &copy; 2025 Ted Steen, &copy; 2026 fdeox.
     More skins: the Winamp Skin Museum (skins.webamp.org).<br><br>
     Winamp is a trademark of its owners. NeoAmp is an unofficial fan-made project.<br><br>
-    <small>Tips: hold a song in the playlist for its menu. Double-tap an EQ slider to set it to 0.
+    <small>Tips: tap the title bar for the menu. Hold a song in the playlist for its menu. Double-tap an EQ slider to set it to 0.
     Tap the time for the time left, the analyser for another look.</small>`, ['OK']);
 }
 
