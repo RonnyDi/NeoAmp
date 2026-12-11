@@ -12,7 +12,9 @@ wearing a classic **Winamp 2 skin (.wsz)**.
   (tap to switch), volume, balance, seek, shuffle, repeat. The EQ and PL buttons show / hide those windows.
 - Equalizer: Winamp's 10 bands with preamp, a real filter (Soranix's design), Winamp's presets and
   your own, AUTO (remembers the EQ per song). Double-tap a slider to set it to 0.
-- Internet radio: ADD > *Add internet radio (URL)* takes a stream's address or a `.pls` / `.m3u`
+- Internet radio: *Internet radio...* (menu or ADD) opens a station browser on
+  [Radio Browser](https://www.radio-browser.info/): search by name, popular stations, by country or
+  genre; the star keeps a station in *My stations*. *Add internet radio by address* takes a stream's address or a `.pls` / `.m3u`
   playlist. Stations that allow it play through the equalizer; others play without it. The Android app
   and Electron show the song the station plays now (its ICY title, asked for every 15 seconds).
 - Playlist: tap a song to play it, hold it for its menu (move, remove, select, info).

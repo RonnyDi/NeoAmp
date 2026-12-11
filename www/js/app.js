@@ -7,6 +7,7 @@ import { buildGraph, setEq, setVolume, setBalance, EQ_PRESETS, ENG } from './eq.
 import { readTags } from './tags.js';
 import { idb, LS, persist } from './store.js';
 import { Capacitor, registerPlugin, CapacitorHttp } from './vendor/capacitor-core.js';
+import { openRadio, favs, countClick } from './radio.js';
 
 const VERSION = '1.0.0';
 const $ = s => document.querySelector(s);
@@ -439,7 +440,10 @@ function rowMenu(i) {
     { label: 'Move up', disabled: i === 0, fn: () => moveSong(i, i - 1) },
     { label: 'Move down', disabled: i === S.list.length - 1, fn: () => moveSong(i, i + 1) },
     { label: 'Remove from playlist', fn: () => removeSongs([i]) },
-    { label: 'Song info', fn: () => songInfo(i) },
+    m?.stream && (favs.has(m.url)
+      ? { label: 'Remove from My stations', fn: () => { favs.remove(m.url); showMsg('REMOVED FROM MY STATIONS'); } }
+      : { label: 'Save in My stations', fn: () => { favs.add({ name: m.title, url: m.url, favicon: m.favicon || '' }); showMsg('SAVED IN MY STATIONS'); } }),
+    { label: m?.stream ? 'Station info' : 'Song info', fn: () => songInfo(i) },
   ]);
 }
 function moveSong(a, b) {
@@ -459,7 +463,8 @@ async function removeSongs(idx) {
 function addMenu() {
   openMenu('Add', [
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
-    { label: 'Add internet radio (URL)...', fn: addStream },
+    { label: 'Internet radio...', fn: radioWindow },
+    { label: 'Add internet radio by address...', fn: addStream },
     'webkitdirectory' in document.createElement('input') && !/Android|iPhone|iPad/i.test(navigator.userAgent) && { label: 'Add a folder...', fn: () => pickFolder() },
   ]);
 }
@@ -551,6 +556,7 @@ async function playIndex(i) {
   S.stopped = false;
   try { await audio.play(); } catch (e) { log('play failed: ' + (e?.name || '') + ' ' + (e?.message || e)); if (!S.stopped) showMsg('CAN NOT START: ' + (e?.name || 'ERROR'), 3000); }
   eqSongChanged(); mediaSession(); drawPlBot(true);
+  stationLogo(curMeta());
 }
 function play() {
   ensureAudio();
@@ -710,6 +716,41 @@ function parseRadioList(t) {
   }
   return out;
 }
+// a station from the radio window: played from the playlist (added to it the first time)
+async function playStation(st) {
+  let i = S.list.findIndex(id => { const m = S.meta.get(id); return m?.stream && m.url === st.url; });
+  if (i < 0) {
+    const id = uid();
+    const meta = { id, stream: true, url: st.url, title: st.name, name: st.url, favicon: st.favicon || '', added: Date.now() };
+    await idb.put('meta', meta);
+    S.list.push(id); S.meta.set(id, meta); saveList(); renderList();
+    i = S.list.length - 1;
+  }
+  ensureAudio();
+  countClick(st.uuid);
+  await playIndex(i);
+  $('#pl-list').children[i]?.scrollIntoView({ block: 'nearest' });
+}
+// a station's logo as its "cover" (lock screen, notification, info), fetched once
+async function stationLogo(m) {
+  if (!m?.stream || m.cover || !m.favicon || m.logoTried) return;
+  m.logoTried = true;
+  try {
+    let blob;
+    if (native) {
+      const r = await CapacitorHttp.get({ url: m.favicon, responseType: 'blob' });
+      if (r.status >= 400 || typeof r.data !== 'string') throw new Error('HTTP ' + r.status);
+      const bin = atob(r.data.replace(/^data:[^,]*,/, '')), u8 = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      blob = new Blob([u8]);
+    } else {
+      const r = await fetch(m.favicon); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob();
+    }
+    await createImageBitmap(blob);   // (a picture the phone can show?)
+    m.cover = blob; await idb.put('meta', m);
+    if (curMeta() === m) { nativeUpdate(); mediaSession(); }
+  } catch (e) { log('station logo: ' + (e?.message || e)); }
+}
 async function addStream() {
   const url = (await ask('Internet radio', 'The address of the radio stream (or of its .pls / .m3u playlist):', 'https://') || '').trim();
   if (!url || url === 'https://') return;
@@ -730,6 +771,7 @@ async function addStream() {
   if (name == null) return;
   const id = uid();
   const meta = { id, stream: true, url: entry.url, title: name.trim() || host, name: entry.url, added: Date.now() };
+  favs.add({ name: meta.title, url: meta.url, favicon: '' });
   await idb.put('meta', meta);
   S.list.push(id); S.meta.set(id, meta); saveList(); renderList();
   playIndex(S.list.length - 1);
@@ -870,6 +912,7 @@ function dialog(title, html, buttons = ['OK'], input) {
 const confirmDlg = t => dialog('NeoAmp', t, ['Cancel', 'OK']);
 const ask = (title, t, v) => dialog(title, t, ['Cancel', 'OK'], v);
 
+function radioWindow() { openRadio({ playStation, addStream, showMsg, openLink }); }
 function optionsMenu() {
   openMenu('NeoAmp', [
     { label: 'Skins...', fn: skinsMenu },
@@ -879,7 +922,7 @@ function optionsMenu() {
     { label: 'Visualization', sub: visItems },
     '-',
     { label: 'Add music files...', fn: () => $('#file-audio').click() },
-    { label: 'Add internet radio (URL)...', fn: addStream },
+    { label: 'Internet radio...', fn: radioWindow },
     { label: 'Song info', disabled: S.cur < 0, fn: () => songInfo() },
     { label: 'About NeoAmp', fn: about },
   ]);
