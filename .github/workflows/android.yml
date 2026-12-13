@@ -1,12 +1,18 @@
 # Builds the NeoAmp Android app (a debug APK you can install on your phone).
 # Download it from the run's page: Actions > Android APK > the latest run > Artifacts > NeoAmp-apk.
+# When you publish a release on GitHub, the APK is also attached to that release as NeoAmp-<tag>.apk,
+# so anyone can download it from the Releases page.
 name: Android APK
 on:
   push:
   workflow_dispatch:
+  release:
+    types: [published]
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -30,3 +36,11 @@ jobs:
         with:
           name: NeoAmp-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Attach the APK to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "NeoAmp-$TAG.apk"
+          gh release upload "$TAG" "NeoAmp-$TAG.apk" --clobber
