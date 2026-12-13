@@ -1,8 +1,22 @@
 # NeoAmp
 
-Classic-style music player for phones, based on [Soranix](https://github.com/mixooo/Soranix) (MIT).
-Held upright: the **player** on top, the **equalizer** in the middle, the **playlist** below, all three
-wearing a classic **Winamp 2 skin (.wsz)**.
+**A Winamp 2–style music player for your phone.** Hold it upright: the **player** on top, the
+**equalizer** in the middle, the **playlist** below, all wearing a classic **Winamp skin (.wsz)**.
+Plays your own music files and folders, and internet radio.
+
+NeoAmp is based on [Soranix](https://github.com/mixooo/Soranix) (MIT), a desktop player, and keeps
+only what makes sense on a phone.
+
+![NeoAmp with the Classic skin, another built-in skin with an EQ preset, and the internet radio window](docs/screenshots/banner.png)
+
+## Download
+
+**Android:** get `NeoAmp-<version>.apk` from the [Releases](../../releases) page, open it on your
+phone and allow "install unknown apps" once. Android 8 or newer.
+
+The APK is a test (debug) build signed by GitHub's build machine. If Android won't install a newer
+one over an older one ("App not installed"), uninstall the old one first. Your playlist and saved
+stations are kept in the app, so they go too.
 
 ## What it does
 
@@ -27,7 +41,7 @@ wearing a classic **Winamp 2 skin (.wsz)**.
   Parts a skin leaves out come from the Classic skin.
 - Android app: keeps playing when the app is not on screen or the screen is off, with a media
   notification and lock screen controls (previous, play/pause, next, stop, seek), headset / Bluetooth
-  buttons, pauses for calls and other apps (audio focus) and when headphones are unplugged.
+  buttons, pauses for calls and other apps and when headphones are unplugged.
   Web version: lock screen controls where the browser offers them (Media Session).
 
 Left out from Soranix (desktop-only): MilkDrop visualizer, lyrics, comments, Discord, docking windows,
@@ -37,7 +51,7 @@ downloads, global hotkeys, the streaming services.
 
 All three run the same code in `www/` (plain HTML, CSS and JavaScript, no build step).
 
-**Android app (Capacitor).** Every push builds a debug APK on GitHub:
+**Android app (Capacitor).** Besides the releases, every push builds a debug APK on GitHub:
 Actions > *Android APK* > latest run > Artifacts > `NeoAmp-apk`. Unzip, copy `app-debug.apk` to the phone and
 open it (allow "install unknown apps" once). To build it yourself: Node 24, JDK 21 and the Android SDK, then
 
@@ -72,7 +86,33 @@ npm start
 
 - iOS (web app): Safari pauses the sound when the screen locks, because the equalizer uses Web Audio.
 
+## Screenshots
+
+| Classic skin | Another built-in skin, EQ on | Internet radio | Menu |
+|---|---|---|---|
+| ![](docs/screenshots/player-classic.png) | ![](docs/screenshots/player-amber.png) | ![](docs/screenshots/radio.png) | ![](docs/screenshots/menu.png) |
+
+The songs and stations in the screenshots are made up.
+
+## Code and sources used
+
+| What | Used for | License |
+|---|---|---|
+| [Soranix](https://github.com/mixooo/Soranix) by mixooo and contributors | The starting point: the skin reader, the equalizer filter and presets, the tag reader | MIT |
+| Classic, Classic Amber, Classic Cherry, Classic Emerald skins (Ted Steen, fdeox; shipped with Soranix) | The built-in skins | MIT, see `www/skins/CREDITS.txt` |
+| [Capacitor](https://capacitorjs.com/) (`@capacitor/core`, `@capacitor/android`, `@capacitor/cli`) | Turns the web app into the Android app | MIT |
+| [AndroidX](https://developer.android.com/jetpack/androidx) libraries (pulled in by Capacitor) | Android app support | Apache 2.0 |
+| [Electron](https://www.electronjs.org/) | The desktop window | MIT |
+| [Radio Browser](https://www.radio-browser.info/) | The station directory (a free community API; NeoAmp only reads from it and counts a click when you play a station) | Free public API |
+
+Everything else (the phone layout, playlist, Android background playback, music folders, internet
+radio and the station window) was written for NeoAmp. There are no trackers or ads, and NeoAmp contacts
+nothing on the internet except the radio stations you play (and their logos) and the Radio Browser directory.
+
 ## License
 
 MIT, see `LICENSE`. Based on Soranix, (c) 2026 mixooo and Soranix contributors. Skins: see
-`www/skins/CREDITS.txt`. Winamp is a trademark of its owners; NeoAmp is an unofficial fan-made project.
+`www/skins/CREDITS.txt`.
+
+NeoAmp is an unofficial, fan-made project. It is not made by or connected to Winamp or its owners;
+Winamp is a trademark of its owners. Skins you load belong to their authors.
