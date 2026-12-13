@@ -14,9 +14,9 @@ only what makes sense on a phone.
 **Android:** get `NeoAmp-<version>.apk` from the [Releases](../../releases) page, open it on your
 phone and allow "install unknown apps" once. Android 8 or newer.
 
-The APK is a test (debug) build signed by GitHub's build machine. If Android won't install a newer
-one over an older one ("App not installed"), uninstall the old one first. Your playlist and saved
-stations are kept in the app, so they go too.
+Every APK is signed with the same NeoAmp key, so a newer one installs over the older one and keeps
+your playlist, saved stations and music folders. (Only APKs from before version 1.0.0 were signed
+differently: if Android says "App not installed", uninstall that old one once.)
 
 ## What it does
 
@@ -45,20 +45,24 @@ stations are kept in the app, so they go too.
   Web version: lock screen controls where the browser offers them (Media Session).
 
 Left out from Soranix (desktop-only): MilkDrop visualizer, lyrics, comments, Discord, docking windows,
-downloads, global hotkeys, the streaming services.
+downloads, global hotkeys, and the Spotify Premium, SoundCloud and YouTube Music integrations.
+NeoAmp plays your own files and internet radio only.
 
 ## Three ways to run it
 
 All three run the same code in `www/` (plain HTML, CSS and JavaScript, no build step).
 
-**Android app (Capacitor).** Besides the releases, every push builds a debug APK on GitHub:
-Actions > *Android APK* > latest run > Artifacts > `NeoAmp-apk`. Unzip, copy `app-debug.apk` to the phone and
+**Android app (Capacitor).** Besides the releases, every push builds an APK on GitHub:
+Actions > *Android APK* > latest run > Artifacts > `NeoAmp-apk`. Unzip, copy `NeoAmp.apk` to the phone and
 open it (allow "install unknown apps" once). To build it yourself: Node 24, JDK 21 and the Android SDK, then
 
 ```
 npm install
 npm run android:build
 ```
+
+That makes a debug APK signed with your own computer's debug key, so it won't install over the
+official APK (uninstall one first).
 
 **Desktop (Electron)**, to try things out on a PC in a phone-shaped window:
 

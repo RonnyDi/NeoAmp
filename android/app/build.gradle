@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "org.neoamp.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Set by the GitHub build: each build gets a higher number, so a newer APK installs over an older one.
+        versionCode((System.getenv("NEOAMP_VERSION_CODE") ?: "1") as int)
+        versionName(System.getenv("NEOAMP_VERSION") ?: "1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +23,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The release APK is signed with NeoAmp's own key, so updates install over each other.
+    // The GitHub build supplies it (see .github/workflows/android.yml): the key file's path and its password.
+    def keystore = System.getenv("NEOAMP_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv("NEOAMP_KEYSTORE_PASSWORD")
+                keyAlias "neoamp"
+                keyPassword System.getenv("NEOAMP_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystore) signingConfig signingConfigs.release
         }
     }
 }
