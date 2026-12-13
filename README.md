@@ -15,8 +15,11 @@ only what makes sense on a phone.
 phone and allow "install unknown apps" once. Android 8 or newer.
 
 Every APK is signed with the same NeoAmp key, so a newer one installs over the older one and keeps
-your playlist, saved stations and music folders. (Only APKs from before version 1.0.0 were signed
-differently: if Android says "App not installed", uninstall that old one once.)
+your playlist, saved stations and music folders. (Only test APKs from before the first release were
+signed differently: if Android says "App not installed", uninstall that old one once.)
+
+NeoAmp is in **beta**: it works well day to day, but expect rough edges. Problems and ideas are
+welcome under [Issues](../../issues).
 
 ## What it does
 
@@ -112,6 +115,11 @@ The songs and stations in the screenshots are made up.
 Everything else (the phone layout, playlist, Android background playback, music folders, internet
 radio and the station window) was written for NeoAmp. There are no trackers or ads, and NeoAmp contacts
 nothing on the internet except the radio stations you play (and their logos) and the Radio Browser directory.
+
+## Who made it
+
+NeoAmp was dreamed up, tested and steered by [RonnyDi](https://github.com/RonnyDi). The programming was
+done by Claude (Anthropic) through [Claude Code](https://claude.com/claude-code), as lead programmer.
 
 ## License
 

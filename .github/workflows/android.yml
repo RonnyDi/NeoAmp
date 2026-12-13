@@ -36,6 +36,13 @@ jobs:
         with:
           packages: platform-tools
       - run: npm ci
+      - name: Version number
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ]; then V="${TAG#v}"; else V="$(node -p "require('./package.json').version")-build.${{ github.run_number }}"; fi
+          echo "NEOAMP_VERSION=$V" >> "$GITHUB_ENV"
+          printf "// NeoAmp's version. The GitHub build writes the release's version here.\nexport const VERSION = '%s';\n" "$V" > www/js/version.js
       - run: npx cap sync android
       - name: Build the signed APK
         working-directory: android
@@ -43,7 +50,6 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.NEOAMP_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.NEOAMP_KEYSTORE_PASSWORD }}
           NEOAMP_VERSION_CODE: ${{ github.run_number }}
-          TAG: ${{ github.event.release.tag_name }}
         run: |
           export NEOAMP_KEYSTORE="$RUNNER_TEMP/neoamp.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
@@ -55,7 +61,6 @@ jobs:
             keytool -genkeypair -keystore "$NEOAMP_KEYSTORE" -storetype PKCS12 -alias neoamp \
               -keyalg RSA -keysize 2048 -validity 10000 -storepass "$NEOAMP_KEYSTORE_PASSWORD" -dname "CN=NeoAmp test build"
           fi
-          if [ -n "$TAG" ]; then export NEOAMP_VERSION="${TAG#v}"; else export NEOAMP_VERSION="1.0-build.$NEOAMP_VERSION_CODE"; fi
           ./gradlew assembleRelease --no-daemon
           rm -f "$NEOAMP_KEYSTORE"
           cp app/build/outputs/apk/release/app-release.apk ../NeoAmp.apk

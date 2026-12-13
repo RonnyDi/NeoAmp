@@ -1,6 +1,6 @@
 {
   "name": "neoamp",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "license": "MIT",
   "description": "Classic-style mobile music player with Winamp skins, based on Soranix",
