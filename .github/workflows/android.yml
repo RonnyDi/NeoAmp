@@ -32,7 +32,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
       - run: npm ci
@@ -64,7 +64,7 @@ jobs:
           ./gradlew assembleRelease --no-daemon
           rm -f "$NEOAMP_KEYSTORE"
           cp app/build/outputs/apk/release/app-release.apk ../NeoAmp.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: NeoAmp-apk
           path: NeoAmp.apk
