@@ -8,8 +8,8 @@ import { readTags, fromName } from './tags.js';
 import { idb, LS, persist } from './store.js';
 import { Capacitor, registerPlugin, CapacitorHttp } from './vendor/capacitor-core.js';
 import { openRadio, favs, countClick } from './radio.js';
+import { VERSION } from './version.js';
 
-const VERSION = '1.0.0';
 const $ = s => document.querySelector(s);
 // two players: the main one plays through the equalizer; internet radio whose server doesn't allow
 // that (no CORS headers) plays on the plain one instead (no equalizer, no analyser)
