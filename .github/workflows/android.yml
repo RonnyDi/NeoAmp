@@ -1,5 +1,12 @@
-# Builds the NeoAmp Android app (a debug APK you can install on your phone).
+# Builds the NeoAmp Android app (an APK you can install on your phone).
 # Download it from the run's page: Actions > Android APK > the latest run > Artifacts > NeoAmp-apk.
+#
+# Signing: the APK is signed with NeoAmp's own key, kept in two repository secrets
+# (Settings > Secrets and variables > Actions):
+#   NEOAMP_KEYSTORE_BASE64    the key file (.jks), base64-encoded
+#   NEOAMP_KEYSTORE_PASSWORD  its password (the key inside is named "neoamp" and has the same password)
+# With the same key every time, a new APK installs over the old one and keeps your playlist.
+# Without the secrets (for example in a fork) a throwaway key is made for that one build.
 # When you publish a release on GitHub, the APK is also attached to that release as NeoAmp-<tag>.apk,
 # so anyone can download it from the Releases page.
 name: Android APK
@@ -30,17 +37,37 @@ jobs:
           packages: platform-tools
       - run: npm ci
       - run: npx cap sync android
-      - run: ./gradlew assembleDebug --no-daemon
+      - name: Build the signed APK
         working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NEOAMP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.NEOAMP_KEYSTORE_PASSWORD }}
+          NEOAMP_VERSION_CODE: ${{ github.run_number }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          export NEOAMP_KEYSTORE="$RUNNER_TEMP/neoamp.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$NEOAMP_KEYSTORE"
+            export NEOAMP_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::No NEOAMP_KEYSTORE_BASE64 secret: this APK is signed with a throwaway key and will not install over another build."
+            export NEOAMP_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$NEOAMP_KEYSTORE" -storetype PKCS12 -alias neoamp \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$NEOAMP_KEYSTORE_PASSWORD" -dname "CN=NeoAmp test build"
+          fi
+          if [ -n "$TAG" ]; then export NEOAMP_VERSION="${TAG#v}"; else export NEOAMP_VERSION="1.0-build.$NEOAMP_VERSION_CODE"; fi
+          ./gradlew assembleRelease --no-daemon
+          rm -f "$NEOAMP_KEYSTORE"
+          cp app/build/outputs/apk/release/app-release.apk ../NeoAmp.apk
       - uses: actions/upload-artifact@v4
         with:
           name: NeoAmp-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: NeoAmp.apk
       - name: Attach the APK to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk "NeoAmp-$TAG.apk"
+          cp NeoAmp.apk "NeoAmp-$TAG.apk"
           gh release upload "$TAG" "NeoAmp-$TAG.apk" --clobber
